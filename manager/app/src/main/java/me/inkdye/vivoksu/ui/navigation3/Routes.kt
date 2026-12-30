@@ -5,8 +5,10 @@ import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.Serializable
 import me.inkdye.vivoksu.ui.screen.flash.FlashIt
 import me.inkdye.vivoksu.ui.screen.modulerepo.RepoModuleArg
+import me.inkdye.vivoksu.ui.screen.scriptrun.ScriptRunArg
 import me.inkdye.vivoksu.ui.util.FlashItSerializer
 import me.inkdye.vivoksu.ui.util.RepoModuleArgSerializer
+import me.inkdye.vivoksu.ui.util.ScriptRunArgSerializer
 import me.inkdye.vivoksu.ui.util.TemplateInfoSerializer
 import me.inkdye.vivoksu.ui.viewmodel.TemplateViewModel
 import top.yukonga.miuix.kmp.nav.core.NavKey
@@ -83,4 +85,8 @@ sealed interface Route : NavKey, Parcelable {
     @Parcelize
     @Serializable
     data class ExecuteModuleAction(val moduleId: String, val fromShortcut: Boolean = false) : Route
+
+    @Parcelize
+    @Serializable
+    data class ScriptRun(@Serializable(with = ScriptRunArgSerializer::class) val arg: ScriptRunArg) : Route
 }

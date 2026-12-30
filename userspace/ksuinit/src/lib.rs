@@ -83,92 +83,6 @@ pub fn for_each_kernel_symbols<F: FnMut(&(String, u64)) -> Result<bool>>(mut f: 
     Ok(())
 }
 
-/// Relocate undefined symbols in an ELF kernel module buffer using /proc/kallsyms,
-/// then load it via init_module syscall.
-pub fn load_module(data: &[u8], params: &CStr) -> Result<()> {
-    let mut buffer = data.to_vec();
-    let elf = Elf::parse(&buffer)?;
-    let ctx = *elf.syms.ctx();
-
-    let mut unresolved_symbols: HashMap<String, (Sym, usize)> = HashMap::new();
-    for (index, sym) in elf.syms.iter().enumerate() {
-        if index == 0 {
-            continue;
-        }
-
-        if sym.st_shndx != section_header::SHN_UNDEF as usize {
-            continue;
-        }
-
-        let Some(name) = elf.strtab.get_at(sym.st_name) else {
-            continue;
-        };
-
-        let offset = elf.syms.offset() + index * Sym::size_with(elf.syms.ctx());
-        unresolved_symbols.insert(name.to_owned(), (sym, offset));
-    }
-
-    if !unresolved_symbols.is_empty() {
-        for_each_kernel_symbols(|(symbol, addr)| {
-            if let Some((mut sym, offset)) = unresolved_symbols.remove(symbol) {
-                sym.st_shndx = section_header::SHN_ABS as usize;
-                sym.st_value = *addr;
-                buffer.pwrite_with(sym, offset, ctx)?;
-            }
-
-            Ok(!unresolved_symbols.is_empty())
-        })
-        .context("Cannot parse kallsyms")?;
-    }
-
-    for name in unresolved_symbols.keys() {
-        log::warn!("Cannot find symbol: {}", name);
-    }
-
-    // Open the kernel log before the first init_module and seek to the end,
-    // so read_new_kmsg() only returns messages produced by this load attempt.
-    let mut kmsg = match open_kmsg_at_end() {
-        Ok(file) => Some(file),
-        Err(error) => {
-            log::warn!("Cannot prepare kmsg fallback: {error:#}");
-            None
-        }
-    };
-
-    match do_init_module(&buffer, params) {
-        Ok(()) => Ok(()),
-        Err(first_error) => {
-            log::warn!("init_module failed on first attempt: {:?}", first_error);
-
-            let logs = match kmsg.as_mut() {
-                Some(file) => read_new_kmsg(file).unwrap_or_default(),
-                None => String::new(),
-            };
-
-            let Some(required_vermagic) = extract_required_vermagic(&logs) else {
-                log::error!(
-                    "init_module failed without a version-magic mismatch. Kernel log:\n{}",
-                    logs
-                );
-                return Err(anyhow::anyhow!("init_module failed: {:?}", first_error));
-            };
-
-            log::warn!(
-                "Kernel requires vermagic {:?}; replacing and retrying",
-                required_vermagic
-            );
-
-            replace_module_vermagic(&mut buffer, &required_vermagic)
-                .context("Cannot replace module vermagic")?;
-
-            do_init_module(&buffer, params).map_err(|error| {
-                anyhow::anyhow!("init_module failed after replacing vermagic: {:?}", error)
-            })?;
-            Ok(())
-        }
-    }
-}
-
 fn do_init_module(buffer: &[u8], params: &CStr) -> std::result::Result<(), syscalls::Errno> {
     unsafe {
         syscall!(
@@ -407,6 +321,155 @@ fn replace_module_vermagic(buffer: &mut Vec<u8>, required_vermagic: &str) -> Res
         required_vermagic
     );
     Ok(())
+}
+
+type UndefinedSymbols = HashMap<String, (Sym, usize)>;
+
+/// Collect the undefined symbols of an ELF kernel module, keyed by name, with
+/// the file offset of each symbol table entry.
+fn undefined_symbols(buffer: &[u8]) -> Result<(UndefinedSymbols, goblin::container::Ctx)> {
+    let elf = Elf::parse(buffer)?;
+    let ctx = *elf.syms.ctx();
+
+    let mut unresolved_symbols = HashMap::new();
+    for (index, sym) in elf.syms.iter().enumerate() {
+        if index == 0 {
+            continue;
+        }
+
+        if sym.st_shndx != section_header::SHN_UNDEF as usize {
+            continue;
+        }
+
+        let Some(name) = elf.strtab.get_at(sym.st_name) else {
+            continue;
+        };
+
+        let offset = elf.syms.offset() + index * Sym::size_with(elf.syms.ctx());
+        unresolved_symbols.insert(name.to_owned(), (sym, offset));
+    }
+
+    Ok((unresolved_symbols, ctx))
+}
+
+fn bind_symbol(
+    buffer: &mut [u8],
+    (mut sym, offset): (Sym, usize),
+    addr: u64,
+    ctx: goblin::container::Ctx,
+) -> Result<()> {
+    sym.st_shndx = section_header::SHN_ABS as usize;
+    sym.st_value = addr;
+    buffer.pwrite_with(sym, offset, ctx)?;
+    Ok(())
+}
+
+/// Resolve `names` against /proc/kallsyms, one address per name. The first
+/// match in kallsyms order wins.
+pub fn resolve_kallsyms(names: &[&str]) -> Result<Vec<Option<u64>>> {
+    let mut addrs = vec![None; names.len()];
+    let mut pending: HashMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (*name, i))
+        .collect();
+
+    if !pending.is_empty() {
+        for_each_kernel_symbols(|(symbol, addr)| {
+            if let Some(i) = pending.remove(symbol.as_str()) {
+                addrs[i] = Some(*addr);
+            }
+
+            Ok(!pending.is_empty())
+        })
+        .context("Cannot parse kallsyms")?;
+    }
+
+    Ok(addrs)
+}
+
+/// Relocate undefined symbols in an ELF kernel module buffer using /proc/kallsyms,
+/// then load it via init_module syscall.
+pub fn load_module(data: &[u8], params: &CStr) -> Result<()> {
+    load_module_with_resolver(data, params, resolve_kallsyms)
+}
+
+/// Relocate undefined symbols in an ELF kernel module buffer with `resolve`,
+/// then load it via init_module syscall. `resolve` gets all undefined symbol
+/// names at once and returns one address per name; symbols it does not know
+/// are left undefined for the kernel to bind against its exports.
+pub fn load_module_with_resolver<F>(data: &[u8], params: &CStr, resolve: F) -> Result<()>
+where
+    F: FnOnce(&[&str]) -> Result<Vec<Option<u64>>>,
+{
+    let mut buffer = data.to_vec();
+    let (unresolved_symbols, ctx) = undefined_symbols(&buffer)?;
+
+    if !unresolved_symbols.is_empty() {
+        let names: Vec<&str> = unresolved_symbols.keys().map(String::as_str).collect();
+        let addrs = resolve(&names).context("Cannot resolve symbols")?;
+        if addrs.len() != names.len() {
+            bail!(
+                "Resolver returned {} addresses for {} symbols",
+                addrs.len(),
+                names.len()
+            );
+        }
+
+        for (name, addr) in names.iter().zip(addrs) {
+            match addr {
+                Some(addr) => bind_symbol(&mut buffer, unresolved_symbols[*name], addr, ctx)?,
+                None => log::warn!("Cannot find symbol: {}", name),
+            }
+        }
+    }
+
+    init_module_buffer(buffer, params)
+}
+
+/// Load a symbol-bound module image, retrying once with the kernel's vermagic
+/// when the first attempt is rejected over a vermagic mismatch.
+fn init_module_buffer(mut buffer: Vec<u8>, params: &CStr) -> Result<()> {
+    let mut kmsg = match open_kmsg_at_end() {
+        Ok(file) => Some(file),
+        Err(error) => {
+            log::warn!("Cannot prepare kmsg fallback: {error:#}");
+            None
+        }
+    };
+
+    match do_init_module(&buffer, params) {
+        Ok(()) => Ok(()),
+        Err(first_error) => {
+            log::warn!("init_module failed on first attempt: {:?}", first_error);
+
+            let logs = match kmsg.as_mut() {
+                Some(file) => read_new_kmsg(file).unwrap_or_default(),
+                None => String::new(),
+            };
+
+            let Some(required_vermagic) = extract_required_vermagic(&logs) else {
+                log::error!(
+                    "init_module failed without a version-magic mismatch. Kernel log:\n{}",
+                    logs
+                );
+                return Err(anyhow::anyhow!("init_module failed: {:?}", first_error));
+            };
+
+            log::warn!(
+                "Kernel requires vermagic {:?}; replacing and retrying",
+                required_vermagic
+            );
+
+            replace_module_vermagic(&mut buffer, &required_vermagic)
+                .context("Cannot replace module vermagic")?;
+
+            do_init_module(&buffer, params).map_err(|error| {
+                anyhow::anyhow!("init_module failed after replacing vermagic: {:?}", error)
+            })?;
+            Ok(())
+        }
+    }
 }
 
 fn has_kernelsu_legacy() -> bool {

@@ -45,6 +45,7 @@ import me.inkdye.vivoksu.BuildConfig
 import me.inkdye.vivoksu.R
 import me.inkdye.vivoksu.ui.component.dialog.rememberLoadingDialog
 import me.inkdye.vivoksu.ui.util.getBugreportFile
+import top.yukonga.miuix.kmp.nav.gesture.WindowNavigationEventBridge
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -104,6 +105,7 @@ fun SendLogBottomSheet(
         onDismissRequest = { dismiss() },
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         content = {
+            WindowNavigationEventBridge()
             Row(
                 modifier = Modifier
                     .padding(top = 16.dp, bottom = 32.dp)

@@ -1,10 +1,10 @@
 package me.inkdye.vivoksu.ui.screen.colorpalette
 
 import androidx.compose.runtime.Immutable
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import me.inkdye.vivoksu.ui.screen.settings.SettingsUiState
 import me.inkdye.vivoksu.ui.theme.ColorMode
+import me.inkdye.vivoksu.ui.theme.PaletteStyle
 
 @Immutable
 data class ColorPaletteUiState(
@@ -19,13 +19,13 @@ data class ColorPaletteScreenActions(
     val onBack: () -> Unit,
     val onSetThemeMode: (Int) -> Unit,
     val onSetMiuixMonet: (Boolean) -> Unit,
+    val onSetMiuixPureBlack: (Boolean) -> Unit,
     val onSetKeyColor: (Int) -> Unit,
     val onSetColorMode: (ColorMode) -> Unit,
     val onSetColorStyle: (String) -> Unit,
     val onSetColorSpec: (String) -> Unit,
     val onSetEnableBlur: (Boolean) -> Unit,
     val onSetEnableFloatingBottomBar: (Boolean) -> Unit,
-    val onSetEnableFloatingBottomBarBlur: (Boolean) -> Unit,
     val onSetEnableNavigationBadge: (Boolean) -> Unit,
     val onSetEnablePredictiveBack: (Boolean) -> Unit,
     val onSetEnableSwipeDismiss: (Boolean) -> Unit,
