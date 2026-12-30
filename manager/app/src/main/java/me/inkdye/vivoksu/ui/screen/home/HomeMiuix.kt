@@ -56,7 +56,6 @@ import me.inkdye.vivoksu.ui.component.rebootlistpopup.RebootListPopupMiuix
 import me.inkdye.vivoksu.ui.component.statustag.StatusTag
 import me.inkdye.vivoksu.ui.theme.LocalEnableBlur
 import me.inkdye.vivoksu.ui.theme.isInDarkTheme
-import me.inkdye.vivoksu.ui.util.BlurredBar
 import me.inkdye.vivoksu.ui.util.module.LatestVersionInfo
 import me.inkdye.vivoksu.ui.util.overScrollTopAppBar
 import me.inkdye.vivoksu.ui.util.rememberBlurBackdrop
