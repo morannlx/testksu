@@ -110,7 +110,6 @@
     <string name="home_click_to_learn_kernelsu">Aprende a instalar KernelSU y a utilizar módulos</string>
     <string name="home_support_title">Apóyanos</string>
     <string name="home_support_content">KernelSU es, y siempre será, gratuito y de código abierto. Sin embargo, puedes demostrarnos que te importamos haciendo una donación.</string>
-    <string name="home_gki_warning">A partir de la v3.0.0, el modo de trabajo GKI solo se usará en entornos de pruebas. No lo recomendamos para el uso diario y ya no se proporcionarán archivos de imagen.</string>
     <string name="about_source_code">Ver código fuente en %1$s<br/>
 Únete a nuestro canal %2$s</string>
     <string name="profile_default">Predeterminado</string>

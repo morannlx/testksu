@@ -203,7 +203,6 @@
     <string name="jailbreak_timeout">O Jailbreak pode ter falhado, verifique os registros</string>
     <string name="jailbreak_reboot_warning">Você está no modo Jailbreak. Reiniciar fará você perder o acesso root, e será necessário refazer o jailbreak após o dispositivo iniciar. Reiniciar mesmo assim?</string>
     <string name="safe_mode_module_disabled">A instalação de módulos está desativada no modo de segurança</string>
-    <string name="home_gki_warning">A partir da v3.0.0, o modo de operação GKI será usado apenas em ambientes de teste. Não recomendamos o uso diário, e os arquivos de imagem não serão mais fornecidos.</string>
     <string name="profile_flags">Flags</string>
     <string name="recently_installed">Instalados recentemente</string>
     <string name="module_action_success">Ação do módulo executada com sucesso.</string>
